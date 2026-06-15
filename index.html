@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3mensio PDF Anonymizer</title>
+<script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --navy: #0b1a3b;
+    --blue: #1e5fcb;
+    --blue-light: #3a7bd5;
+    --cyan: #00c6ff;
+    --cyan-soft: rgba(0, 198, 255, 0.15);
+    --bg: #f0f4fa;
+    --white: #ffffff;
+    --card: #ffffff;
+    --border: #dce6f5;
+    --text: #1a2540;
+    --muted: #6b7fa3;
+    --success: #16a34a;
+    --red: #e53e3e;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background blobs */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -200px; left: -200px;
+    width: 700px; height: 700px;
+    background: radial-gradient(circle, rgba(30,95,203,0.08) 0%, transparent 70%);
+    pointer-events: none; z-index: 0;
+  }
+  body::after {
+    content: '';
+    position: fixed;
+    bottom: -200px; right: -200px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(0,198,255,0.07) 0%, transparent 70%);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ─── NAVBAR ─── */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(255,255,255,0.85);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 3vw;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 60px;
+    box-shadow: 0 1px 12px rgba(30,95,203,0.07);
+  }
+
+  .nav-logo {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 1.05rem; color: var(--navy);
+    text-decoration: none;
+  }
+
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--blue), var(--cyan));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 10px rgba(30,95,203,0.3);
+  }
+
+  .logo-icon svg { width: 18px; height: 18px; fill: white; }
+
+  .nav-links {
+    display: flex; align-items: center; gap: 6px;
+    list-style: none;
+  }
+
+  .nav-links a {
+    text-decoration: none; color: var(--muted);
+    font-size: 0.86rem; font-weight: 600;
+    padding: 7px 14px; border-radius: 8px;
+    position: relative; overflow: hidden;
+    transition: color 0.25s, background 0.25s, transform 0.2s, box-shadow 0.25s;
+    letter-spacing: 0.01em;
+  }
+
+  /* Glowing underline sweep on hover */
+  .nav-links a::after {
+    content: '';
+    position: absolute; left: 14px; right: 14px; bottom: 4px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--blue), var(--cyan));
+    border-radius: 99px;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 0 8px rgba(0,198,255,0.6);
+  }
+
+  .nav-links a:hover {
+    color: var(--navy);
+    background: rgba(30,95,203,0.06);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(30,95,203,0.12);
+  }
+
+  .nav-links a:hover::after { transform: scaleX(1); }
+
+  /* Active / pressed feel */
+  .nav-links a:active { transform: translateY(0px); }
+
+  @keyframes btn-shimmer {
+    0%   { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--blue) 0%, #0e3fa8 50%, var(--cyan) 100%);
+    background-size: 200% auto;
+    color: white; border: none; cursor: pointer;
+    padding: 10px 26px; border-radius: 10px;
+    font-size: 0.88rem; font-weight: 700;
+    letter-spacing: 0.03em;
+    transition: transform 0.2s cubic-bezier(0.34,1.56,0.64,1),
+                box-shadow 0.25s, background-position 0.5s;
+    box-shadow: 0 4px 16px rgba(30,95,203,0.35),
+                0 1px 3px rgba(0,0,0,0.15);
+    position: relative; overflow: hidden;
+  }
+
+  /* Shimmer sweep on hover */
+  .btn-primary::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(105deg,
+      transparent 35%, rgba(255,255,255,0.25) 50%, transparent 65%);
+    transform: translateX(-100%);
+    transition: transform 0.5s ease;
+  }
+
+  .btn-primary:hover {
+    transform: translateY(-3px) scale(1.04);
+    box-shadow: 0 8px 28px rgba(30,95,203,0.5),
+                0 0 18px rgba(0,198,255,0.3),
+                0 2px 4px rgba(0,0,0,0.15);
+    background-position: right center;
+  }
+
+  .btn-primary:hover::before { transform: translateX(100%); }
+
+  .btn-primary:active { transform: translateY(-1px) scale(1.01); }
+
+  /* ─── MAIN LAYOUT ─── */
+  main {
+    position: relative; z-index: 1;
+    width: 100%;
+    padding: 28px 3vw 40px;
+  }
+
+  /* ─── HERO GRID ─── */
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr 1.5fr;
+    gap: 28px;
+    align-items: start;
+    margin-bottom: 28px;
+  }
+
+  /* ─── LEFT: HEADLINE + UPLOAD ─── */
+  .left-col h1 {
+    font-size: 2.1rem; font-weight: 800; line-height: 1.2;
+    color: var(--navy); margin-bottom: 14px;
+    letter-spacing: -0.5px;
+  }
+
+  .left-col h1 span { color: var(--blue); }
+
+  .left-col .sub {
+    font-size: 0.9rem; color: var(--muted);
+    line-height: 1.6; margin-bottom: 24px;
+  }
+
+  /* Upload card */
+  .upload-card {
+    background: var(--white);
+    border: 2px dashed var(--blue-light);
+    border-radius: 16px;
+    padding: 28px 20px;
+    text-align: center;
+    box-shadow: 0 0 30px rgba(30,95,203,0.08), 0 4px 20px rgba(0,0,0,0.06);
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+  }
+
+  .upload-card.drag-over {
+    border-color: var(--cyan);
+    box-shadow: 0 0 40px rgba(0,198,255,0.2);
+  }
+
+  .upload-card::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(30,95,203,0.03) 0%, rgba(0,198,255,0.04) 100%);
+    pointer-events: none;
+  }
+
+  .upload-icon {
+    width: 56px; height: 56px; margin: 0 auto 12px;
+    background: linear-gradient(135deg, rgba(30,95,203,0.1), rgba(0,198,255,0.1));
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .upload-icon svg { width: 28px; height: 28px; stroke: var(--blue); fill: none; stroke-width: 1.8; }
+
+  .upload-card h3 { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 4px; }
+  .upload-card .sub2 { font-size: 0.78rem; color: var(--muted); margin-bottom: 16px; }
+
+  .btn-upload {
+    background: linear-gradient(135deg, var(--blue) 0%, #0e3fa8 50%, var(--cyan) 100%);
+    background-size: 200% auto;
+    color: white; border: none; cursor: pointer;
+    padding: 11px 28px; border-radius: 9px;
+    font-size: 0.88rem; font-weight: 700; width: 100%;
+    letter-spacing: 0.03em;
+    position: relative; overflow: hidden;
+    transition: transform 0.2s cubic-bezier(0.34,1.56,0.64,1),
+                box-shadow 0.25s, background-position 0.5s;
+    box-shadow: 0 4px 16px rgba(30,95,203,0.35);
+  }
+  .btn-upload::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(105deg,
+      transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
+    transform: translateX(-100%);
+    transition: transform 0.5s ease;
+  }
+  .btn-upload:hover {
+    transform: translateY(-3px) scale(1.03);
+    box-shadow: 0 8px 28px rgba(30,95,203,0.5), 0 0 16px rgba(0,198,255,0.3);
+    background-position: right center;
+  }
+  .btn-upload:hover::before { transform: translateX(100%); }
+  .btn-upload:active { transform: translateY(-1px) scale(1.01); }
+
+  .upload-note {
+    font-size: 0.72rem; color: var(--muted);
+    margin-top: 10px;
+  }
+
+  #file-name-display {
+    font-size: 0.8rem; color: var(--blue);
+    margin-top: 8px; font-weight: 600;
+    min-height: 18px;
+  }
+
+  #upload-error {
+    font-size: 0.78rem; color: var(--red);
+    margin-top: 6px; display: none;
+  }
+
+  /* ─── MIDDLE: PROCESS STEPS ─── */
+  .middle-col {
+    display: flex; flex-direction: column; gap: 0;
+    padding-top: 8px;
+    position: relative;
+  }
+
+  .process-title {
+    font-size: 0.78rem; font-weight: 700; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-bottom: 18px;
+  }
+
+  .process-steps {
+    position: relative;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+
+  /* Glowing vertical line */
+  .process-steps::before {
+    content: '';
+    position: absolute;
+    left: 18px; top: 18px; bottom: 18px;
+    width: 2px;
+    background: linear-gradient(to bottom, var(--blue), var(--cyan));
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(0,198,255,0.5);
+  }
+
+  .step-card {
+    display: flex; align-items: flex-start; gap: 14px;
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    position: relative;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    transition: box-shadow 0.2s, transform 0.2s;
+  }
+  .step-card:hover { transform: translateX(3px); box-shadow: 0 4px 16px rgba(30,95,203,0.1); }
+
+  .step-num {
+    min-width: 36px; height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--blue), var(--cyan));
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 0.85rem; color: white;
+    box-shadow: 0 2px 10px rgba(30,95,203,0.25);
+    position: relative; z-index: 1;
+  }
+
+  .step-text h4 { font-size: 0.88rem; font-weight: 700; color: var(--navy); margin-bottom: 3px; }
+  .step-text p { font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
+
+  /* ─── RIGHT: BEFORE / AFTER PREVIEW ─── */
+  .right-col { display: flex; flex-direction: column; gap: 10px; }
+
+  .preview-title {
+    font-size: 0.78rem; font-weight: 700; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+
+  .preview-pair {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px; align-items: start;
+  }
+
+  .pdf-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+  }
+
+  .pdf-card-header {
+    padding: 8px 12px;
+    font-size: 0.75rem; font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  .pdf-card-header.input-h { color: var(--red); background: rgba(229,62,62,0.05); }
+  .pdf-card-header.output-h { color: var(--success); background: rgba(22,163,74,0.05); }
+
+  .pdf-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .pdf-dot.red { background: var(--red); }
+  .pdf-dot.green { background: var(--success); }
+
+  .pdf-body { padding: 10px 12px; font-size: 0.68rem; }
+
+  .pdf-header-brand {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 8px;
+  }
+
+  .brand-name { font-weight: 800; font-size: 0.9rem; color: var(--navy); }
+  .brand-sub { font-size: 0.65rem; color: var(--muted); }
+  .brand-report { font-size: 0.65rem; color: var(--muted); text-align: right; }
+
+  .report-line { height: 1px; background: var(--border); margin: 6px 0; }
+
+  .field-row {
+    display: flex; align-items: center;
+    font-size: 0.7rem; margin-bottom: 3px; gap: 4px;
+  }
+
+  .field-label { color: var(--muted); min-width: 62px; font-weight: 600; }
+
+  .field-value { color: var(--text); font-weight: 500; }
+
+  .field-value.redacted {
+    background: #fff0f0;
+    border: 1px solid #fca5a5;
+    border-radius: 3px;
+    padding: 1px 6px;
+    color: var(--red);
+    font-size: 0.65rem;
+  }
+
+  .field-value.clean {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 3px;
+    padding: 1px 28px;
+    color: transparent;
+    font-size: 0.65rem;
+    min-width: 60px;
+  }
+
+  .pdf-section { margin-top: 7px; }
+  .pdf-section-title { font-weight: 700; font-size: 0.68rem; color: var(--navy); margin-bottom: 4px; }
+
+  .mini-img-row { display: flex; gap: 4px; margin-bottom: 5px; }
+
+  .mini-img {
+    flex: 1; height: 36px; border-radius: 4px;
+    background: linear-gradient(135deg, #e2e8f0, #cbd5e1);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.55rem; color: var(--muted);
+  }
+
+  .measure-row {
+    display: flex; justify-content: space-between;
+    font-size: 0.65rem; color: var(--text);
+    margin-bottom: 2px;
+  }
+  .measure-val { font-weight: 700; color: var(--blue); }
+
+  .pdf-footer {
+    border-top: 1px solid var(--border);
+    margin-top: 8px; padding-top: 5px;
+    display: flex; justify-content: space-between;
+    font-size: 0.6rem; color: var(--muted);
+  }
+
+  .footer-patient.redacted-footer {
+    background: #fff0f0;
+    border: 1px solid #fca5a5;
+    border-radius: 3px; padding: 1px 4px;
+    color: var(--red);
+  }
+
+  .footer-patient.clean-footer {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 3px; padding: 1px 24px;
+    color: transparent;
+    min-width: 80px;
+  }
+
+  .preview-badge {
+    text-align: center; font-size: 0.72rem; font-weight: 600;
+    color: var(--blue); padding: 6px;
+    background: linear-gradient(135deg, rgba(30,95,203,0.05), rgba(0,198,255,0.05));
+    border-radius: 8px; border: 1px solid rgba(30,95,203,0.1);
+  }
+
+  /* ─── KPI SECTION ─── */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 16px; margin-bottom: 24px;
+  }
+
+  .kpi-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 24px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    display: flex; align-items: center; gap: 18px;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(30,95,203,0.1); }
+
+  .kpi-icon {
+    width: 48px; height: 48px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem; flex-shrink: 0;
+  }
+
+  .kpi-icon.blue { background: rgba(30,95,203,0.1); }
+  .kpi-icon.green { background: rgba(22,163,74,0.1); }
+  .kpi-icon.cyan { background: rgba(0,198,255,0.1); }
+
+  .kpi-val { font-size: 2rem; font-weight: 800; color: var(--navy); line-height: 1; }
+  .kpi-title { font-size: 0.8rem; font-weight: 700; color: var(--text); margin-top: 2px; margin-bottom: 2px; }
+  .kpi-note { font-size: 0.72rem; color: var(--muted); }
+
+  /* ─── BOTTOM ROW: STATUS + PRIVACY ─── */
+  .bottom-row {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  /* Status card */
+  .status-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px 28px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.05);
+  }
+
+  .status-card h3 { font-size: 1rem; font-weight: 700; color: var(--navy); margin-bottom: 18px; }
+
+  .status-result {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .status-icon {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(22,163,74,0.1);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .status-icon svg { width: 20px; height: 20px; stroke: var(--success); fill: none; stroke-width: 2.5; }
+
+  .status-text { font-weight: 700; color: var(--success); font-size: 0.95rem; }
+  .status-sub { font-size: 0.78rem; color: var(--muted); }
+
+  .progress-row {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 20px;
+  }
+
+  .progress-bar-bg {
+    flex: 1; height: 8px; background: #e2e8f0;
+    border-radius: 99px; overflow: hidden;
+  }
+
+  .progress-bar-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--blue), var(--cyan));
+    border-radius: 99px;
+    transition: width 0.4s ease;
+  }
+
+  .progress-pct { font-size: 0.82rem; font-weight: 700; color: var(--navy); min-width: 36px; }
+
+  .btn-download {
+    width: 100%;
+    background: linear-gradient(135deg, var(--success), #15803d);
+    color: white; border: none; cursor: pointer;
+    padding: 12px; border-radius: 10px;
+    font-size: 0.9rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    transition: all 0.2s; opacity: 0.5; pointer-events: none;
+    box-shadow: 0 3px 14px rgba(22,163,74,0.2);
+  }
+
+  .btn-download.active {
+    opacity: 1; pointer-events: all;
+    box-shadow: 0 4px 18px rgba(22,163,74,0.35);
+  }
+
+  .btn-download.active:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 10px 30px rgba(22,163,74,0.5), 0 0 16px rgba(22,163,74,0.25);
+  }
+  .btn-download.active:active { transform: translateY(-1px) scale(1.01); }
+
+  .btn-download svg { width: 18px; height: 18px; stroke: white; fill: none; stroke-width: 2.2; }
+
+  .lock-note {
+    margin-top: 10px;
+    font-size: 0.72rem; color: var(--muted);
+    text-align: center; display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+
+  .lock-note svg { width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2; }
+
+  /* Privacy card */
+  .privacy-card {
+    background: linear-gradient(135deg, var(--navy) 0%, #122d6e 100%);
+    border-radius: 16px;
+    padding: 26px 28px;
+    color: white;
+    box-shadow: 0 4px 24px rgba(11,26,59,0.2);
+  }
+
+  .privacy-card h3 { font-size: 1rem; font-weight: 700; margin-bottom: 18px; color: white; }
+
+  .privacy-items { display: flex; flex-direction: column; gap: 10px; }
+
+  .privacy-item {
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px; padding: 10px 14px;
+    font-size: 0.82rem;
+    transition: background 0.2s;
+  }
+  .privacy-item:hover { background: rgba(255,255,255,0.12); }
+
+  .p-icon {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: rgba(0,198,255,0.15);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .p-icon svg { width: 16px; height: 16px; stroke: var(--cyan); fill: none; stroke-width: 2; }
+
+  /* ─── FOOTER ─── */
+  footer {
+    position: relative; z-index: 1;
+    text-align: center;
+    padding: 18px 3vw;
+    font-size: 0.75rem; color: var(--muted);
+    border-top: 1px solid var(--border);
+  }
+
+  /* ─── RESPONSIVE ─── */
+  @media (max-width: 1200px) {
+    .hero-grid { grid-template-columns: 1fr 1fr; }
+    .right-col { grid-column: 1 / -1; }
+    .preview-pair { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (max-width: 768px) {
+    nav { padding: 0 16px; }
+    .nav-links { display: none; }
+    main { padding: 20px 16px 40px; }
+    .hero-grid, .kpi-row, .bottom-row { grid-template-columns: 1fr; }
+    .preview-pair { grid-template-columns: 1fr 1fr; }
+    .left-col h1 { font-size: 1.6rem; }
+  }
+
+  /* Animated glow pulse on upload card */
+  @keyframes glow-pulse {
+    0%, 100% { box-shadow: 0 0 20px rgba(30,95,203,0.08), 0 4px 20px rgba(0,0,0,0.06); }
+    50% { box-shadow: 0 0 40px rgba(0,198,255,0.2), 0 4px 20px rgba(30,95,203,0.1); }
+  }
+
+  .upload-card { animation: glow-pulse 3s ease-in-out infinite; }
+  .upload-card.drag-over { animation: none; }
+
+  /* ─── FILE LIST ─── */
+  .file-list {
+    margin-top: 10px; display: flex; flex-direction: column; gap: 5px;
+    max-height: 140px; overflow-y: auto;
+    text-align: left;
+  }
+  .file-list::-webkit-scrollbar { width: 4px; }
+  .file-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+  .file-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(30,95,203,0.05);
+    border: 1px solid rgba(30,95,203,0.12);
+    border-radius: 7px; padding: 5px 10px;
+    font-size: 0.76rem; gap: 8px;
+  }
+  .file-item-name { color: var(--navy); font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-item-size { color: var(--muted); font-size: 0.7rem; flex-shrink: 0; }
+  .file-item-remove {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 1rem; line-height: 1;
+    padding: 0 2px; transition: color 0.15s;
+  }
+  .file-item-remove:hover { color: var(--red); }
+
+  .file-list-header {
+    font-size: 0.74rem; color: var(--muted); font-weight: 600;
+    display: flex; justify-content: space-between; margin-bottom: 2px;
+  }
+  .batch-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: linear-gradient(135deg, var(--blue), var(--cyan));
+    color: white; border-radius: 99px;
+    padding: 2px 10px; font-size: 0.7rem; font-weight: 700;
+    margin-top: 6px;
+  }
+
+  /* ─── ERROR MODAL ─── */
+  .error-overlay {
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(11,26,59,0.55);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .error-overlay.show { opacity: 1; pointer-events: all; }
+
+  .error-modal {
+    background: white;
+    border-radius: 20px;
+    padding: 36px 40px 32px;
+    max-width: 420px; width: 90%;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(11,26,59,0.25), 0 4px 16px rgba(0,0,0,0.1);
+    transform: scale(0.88) translateY(16px);
+    transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    position: relative;
+  }
+  .error-overlay.show .error-modal { transform: scale(1) translateY(0); }
+
+  .error-modal-icon {
+    width: 64px; height: 64px; border-radius: 50%;
+    background: rgba(229,62,62,0.1);
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 16px;
+  }
+  .error-modal-icon svg { width: 32px; height: 32px; stroke: var(--red); fill: none; stroke-width: 2; }
+
+  .error-modal h3 { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin-bottom: 8px; }
+  .error-modal p  { font-size: 0.88rem; color: var(--muted); line-height: 1.6; margin-bottom: 22px; }
+
+  .error-modal-formats {
+    display: flex; justify-content: center; gap: 8px; margin-bottom: 22px;
+  }
+  .fmt-badge {
+    background: rgba(30,95,203,0.07);
+    border: 1px solid rgba(30,95,203,0.18);
+    color: var(--blue); border-radius: 8px;
+    padding: 5px 14px; font-size: 0.8rem; font-weight: 700;
+  }
+  .fmt-badge.rejected {
+    background: rgba(229,62,62,0.07);
+    border-color: rgba(229,62,62,0.25);
+    color: var(--red); text-decoration: line-through;
+  }
+
+  .btn-error-close {
+    width: 100%;
+    background: linear-gradient(135deg, var(--blue), #0e3fa8);
+    color: white; border: none; cursor: pointer;
+    padding: 12px; border-radius: 10px;
+    font-size: 0.9rem; font-weight: 700;
+    transition: all 0.2s cubic-bezier(0.34,1.56,0.64,1);
+    box-shadow: 0 4px 14px rgba(30,95,203,0.3);
+  }
+  .btn-error-close:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(30,95,203,0.4); }
+
+  /* ─── TAB SYSTEM ─── */
+  .nav-links a.tab-active {
+    color: var(--navy);
+    background: rgba(30,95,203,0.09);
+    box-shadow: 0 4px 14px rgba(30,95,203,0.12);
+  }
+  .nav-links a.tab-active::after { transform: scaleX(1); }
+
+  /* Tab panels */
+  .tab-panel { display: none; opacity: 0; transition: opacity 0.3s ease; }
+  .tab-panel.tab-visible { display: block; animation: tab-fade-in 0.32s ease forwards; }
+
+  @keyframes tab-fade-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ─── HOW IT WORKS PANEL ─── */
+  .tab-page-header {
+    margin-bottom: 32px; text-align: center;
+  }
+  .tab-page-header h2 {
+    font-size: 2rem; font-weight: 800; color: var(--navy); margin-bottom: 8px;
+  }
+  .tab-page-header h2 span { color: var(--blue); }
+  .tab-page-header p { font-size: 0.92rem; color: var(--muted); max-width: 560px; margin: 0 auto; }
+
+  .hiw-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 18px;
+    margin-bottom: 36px;
+  }
+
+  .hiw-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 20px 24px;
+    text-align: center;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.05);
+    position: relative; overflow: hidden;
+    transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.25s;
+  }
+  .hiw-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--blue), var(--cyan));
+  }
+  .hiw-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 12px 32px rgba(30,95,203,0.14);
+  }
+
+  .hiw-step-num {
+    width: 42px; height: 42px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--blue), var(--cyan));
+    color: white; font-weight: 800; font-size: 1.1rem;
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 14px;
+    box-shadow: 0 4px 14px rgba(30,95,203,0.3);
+  }
+  .hiw-card-icon { font-size: 1.8rem; margin-bottom: 10px; }
+  .hiw-card h4 { font-size: 0.88rem; font-weight: 700; color: var(--navy); margin-bottom: 8px; line-height: 1.3; }
+  .hiw-card p  { font-size: 0.76rem; color: var(--muted); line-height: 1.55; }
+
+  /* ─── PRIVACY PANEL ─── */
+  .priv-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 18px;
+    margin-bottom: 36px;
+  }
+
+  .priv-card {
+    background: linear-gradient(160deg, #0d1f4a 0%, #122d6e 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 28px 20px 24px;
+    text-align: center;
+    box-shadow: 0 4px 20px rgba(11,26,59,0.2);
+    position: relative; overflow: hidden;
+    transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.25s;
+  }
+  .priv-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--cyan), var(--blue));
+  }
+  .priv-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 14px 36px rgba(0,198,255,0.18);
+  }
+  .priv-icon-wrap {
+    width: 52px; height: 52px; border-radius: 14px;
+    background: rgba(0,198,255,0.12);
+    border: 1px solid rgba(0,198,255,0.2);
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 14px;
+  }
+  .priv-icon-wrap svg { width: 24px; height: 24px; stroke: var(--cyan); fill: none; stroke-width: 1.8; }
+  .priv-card h4 { font-size: 0.88rem; font-weight: 700; color: white; margin-bottom: 8px; line-height: 1.3; }
+  .priv-card p  { font-size: 0.76rem; color: rgba(255,255,255,0.6); line-height: 1.55; }
+
+  /* ─── VERIFY OUTPUT PANEL ─── */
+  .verify-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
+    margin-bottom: 36px;
+  }
+
+  .verify-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 20px;
+    display: flex; align-items: flex-start; gap: 14px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.25s;
+    cursor: pointer;
+  }
+  .verify-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 10px 28px rgba(30,95,203,0.12);
+  }
+  .verify-card.checked { border-color: #86efac; background: #f0fdf4; }
+  .verify-card.checked .vc-check { background: var(--success); border-color: var(--success); }
+  .verify-card.checked .vc-check svg { opacity: 1; }
+
+  .vc-check {
+    min-width: 26px; height: 26px; border-radius: 8px;
+    border: 2px solid var(--border);
+    background: white;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s; flex-shrink: 0; margin-top: 1px;
+  }
+  .vc-check svg { width: 14px; height: 14px; stroke: white; fill: none; stroke-width: 3; opacity: 0; transition: opacity 0.2s; }
+
+  .vc-text h4 { font-size: 0.85rem; font-weight: 700; color: var(--navy); margin-bottom: 3px; }
+  .vc-text p  { font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
+
+  .verify-note {
+    background: linear-gradient(135deg, rgba(30,95,203,0.05), rgba(0,198,255,0.05));
+    border: 1px solid rgba(30,95,203,0.12);
+    border-radius: 12px; padding: 16px 22px;
+    font-size: 0.82rem; color: var(--muted);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .verify-note svg { width: 18px; height: 18px; stroke: var(--blue); fill: none; stroke-width: 2; flex-shrink: 0; }
+
+  .btn-back {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(30,95,203,0.07);
+    border: 1px solid rgba(30,95,203,0.18);
+    color: var(--blue); cursor: pointer;
+    padding: 9px 20px; border-radius: 9px;
+    font-size: 0.86rem; font-weight: 700;
+    transition: all 0.2s cubic-bezier(0.34,1.56,0.64,1);
+    margin-bottom: 28px;
+  }
+  .btn-back:hover { background: var(--blue); color: white; transform: translateX(-3px); }
+  .btn-back svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.5; transition: none; }
+
+  @media (max-width: 1100px) {
+    .hiw-grid, .priv-grid { grid-template-columns: repeat(3, 1fr); }
+    .verify-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 680px) {
+    .hiw-grid, .priv-grid, .verify-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ─── NAVBAR ─── -->
+<nav>
+  <a class="nav-logo" href="#">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2L4 6v6c0 5.25 3.45 10.14 8 11.36C16.55 22.14 20 17.25 20 12V6l-8-4z"/>
+      </svg>
+    </div>
+    3mensio PDF Anonymizer
+  </a>
+  <ul class="nav-links">
+    <li><a href="#" onclick="showTab('upload');return false;" data-tab="upload" class="tab-active">Upload PDF</a></li>
+    <li><a href="#" onclick="showTab('howitworks');return false;" data-tab="howitworks">How It Works</a></li>
+    <li><a href="#" onclick="showTab('privacy');return false;" data-tab="privacy">Privacy</a></li>
+    <li><a href="#" onclick="showTab('verify');return false;" data-tab="verify">Verify Output</a></li>
+  </ul>
+  <button class="btn-primary" onclick="showTab('upload'); setTimeout(()=>document.getElementById('file-input').click(),100)">Start Anonymizing</button>
+</nav>
+
+<!-- ─── MAIN ─── -->
+<main>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!--  TAB: UPLOAD PDF (default)                         -->
+<!-- ══════════════════════════════════════════════════ -->
+<div id="tab-upload" class="tab-panel tab-visible">
+
+  <!-- HERO GRID -->
+  <div class="hero-grid">
+
+    <!-- LEFT: Headline + Upload -->
+    <div class="left-col" id="upload">
+      <h1>Anonymize 3mensio<br><span>PDF Reports</span> in Seconds</h1>
+      <p class="sub">Remove Physician, Hospital, City, Country, Patient ID, and Patient Name with clean white-background redaction.</p>
+
+      <div class="upload-card" id="upload-card"
+        ondragover="handleDragOver(event)"
+        ondragleave="handleDragLeave(event)"
+        ondrop="handleDrop(event)"
+        onclick="document.getElementById('file-input').click()">
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="12" y1="18" x2="12" y2="12"/>
+            <line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+        </div>
+        <h3>Drag &amp; Drop 3mensio PDF Here</h3>
+        <p class="sub2">or browse from your computer</p>
+        <button class="btn-upload" onclick="event.stopPropagation(); document.getElementById('file-input').click()">
+          Upload PDF
+        </button>
+        <div id="upload-error" style="display:none;font-size:0.78rem;color:var(--red);margin-top:6px;"></div>
+        <div id="file-list-wrap" style="display:none; width:100%;">
+          <div class="file-list-header">
+            <span id="file-count-label">0 files selected</span>
+            <button onclick="event.stopPropagation();clearAllFiles()" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:0.72rem;font-weight:600;">Clear all</button>
+          </div>
+          <div class="file-list" id="file-list"></div>
+          <div style="text-align:center;margin-top:6px;">
+            <span class="batch-badge" id="batch-badge" style="display:none;">📦 Output will be ZIP</span>
+          </div>
+        </div>
+        <p class="upload-note">PDF files only &bull; Multiple files supported &bull; Local processing</p>
+      </div>
+
+      <input type="file" id="file-input" accept=".pdf" multiple style="display:none" onchange="handleFileSelect(event)" />
+    </div>
+
+    <!-- MIDDLE: Process Steps -->
+    <div class="middle-col" id="how">
+      <div class="process-title">Processing Flow</div>
+      <div class="process-steps">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <div class="step-text">
+            <h4>Upload PDF</h4>
+            <p>Secure local upload of 3mensio Structural Heart reports</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <div class="step-text">
+            <h4>Detect Sensitive Fields</h4>
+            <p>Detects protected identity and location values on page 1 and all footers</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <div class="step-text">
+            <h4>Apply Clean White Redaction</h4>
+            <p>Removes values with white-background redaction — no marks, no borders</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">4</div>
+          <div class="step-text">
+            <h4>Download Anonymized PDF</h4>
+            <p>Clean, share-ready report output with all clinical data intact</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Before / After PDF Preview -->
+    <div class="right-col">
+      <div class="preview-title">Before &amp; After Preview</div>
+
+      <div class="preview-pair">
+
+        <!-- INPUT PDF MOCKUP -->
+        <div class="pdf-card">
+          <div class="pdf-card-header input-h">
+            <div class="pdf-dot red"></div>
+            Input PDF
+          </div>
+          <div class="pdf-body">
+            <div class="pdf-header-brand">
+              <div>
+                <div class="brand-name">3mensio</div>
+                <div class="brand-sub">Structural Heart</div>
+                <div class="brand-sub">CT TAVR Report</div>
+              </div>
+              <div class="brand-report">
+                <div>Report Date:</div>
+                <div>2024-01-15</div>
+              </div>
+            </div>
+            <div class="report-line"></div>
+            <div class="field-row">
+              <span class="field-label">Physician:</span>
+              <span class="field-value redacted">Dr. XXXXX</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">Hospital:</span>
+              <span class="field-value redacted">Hospital XXXXX</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">City:</span>
+              <span class="field-value redacted">City XXXXX</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">Country:</span>
+              <span class="field-value redacted">Country XXXXX</span>
+            </div>
+            <div class="report-line"></div>
+            <div class="pdf-section">
+              <div class="pdf-section-title">Patient Summary</div>
+              <div class="mini-img-row">
+                <div class="mini-img">CT</div>
+                <div class="mini-img">3D</div>
+                <div class="mini-img">AX</div>
+              </div>
+              <div class="pdf-section-title">Aortic Annulus</div>
+              <div class="measure-row"><span>Mean Diam</span><span class="measure-val">23.4 mm</span></div>
+              <div class="measure-row"><span>Area</span><span class="measure-val">430 mm²</span></div>
+              <div class="measure-row"><span>Perimeter</span><span class="measure-val">73.2 mm</span></div>
+            </div>
+            <div class="pdf-footer">
+              <span class="footer-patient redacted-footer">1234567 PATIENT X.X</span>
+              <span>Page 1 of 12</span>
+              <span>3mensio v10.7</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ANONYMIZED OUTPUT MOCKUP -->
+        <div class="pdf-card">
+          <div class="pdf-card-header output-h">
+            <div class="pdf-dot green"></div>
+            Anonymized Output
+          </div>
+          <div class="pdf-body">
+            <div class="pdf-header-brand">
+              <div>
+                <div class="brand-name">3mensio</div>
+                <div class="brand-sub">Structural Heart</div>
+                <div class="brand-sub">CT TAVR Report</div>
+              </div>
+              <div class="brand-report">
+                <div>Report Date:</div>
+                <div>2024-01-15</div>
+              </div>
+            </div>
+            <div class="report-line"></div>
+            <div class="field-row">
+              <span class="field-label">Physician:</span>
+              <span class="field-value clean">&nbsp;</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">Hospital:</span>
+              <span class="field-value clean">&nbsp;</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">City:</span>
+              <span class="field-value clean">&nbsp;</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">Country:</span>
+              <span class="field-value clean">&nbsp;</span>
+            </div>
+            <div class="report-line"></div>
+            <div class="pdf-section">
+              <div class="pdf-section-title">Patient Summary</div>
+              <div class="mini-img-row">
+                <div class="mini-img">CT</div>
+                <div class="mini-img">3D</div>
+                <div class="mini-img">AX</div>
+              </div>
+              <div class="pdf-section-title">Aortic Annulus</div>
+              <div class="measure-row"><span>Mean Diam</span><span class="measure-val">23.4 mm</span></div>
+              <div class="measure-row"><span>Area</span><span class="measure-val">430 mm²</span></div>
+              <div class="measure-row"><span>Perimeter</span><span class="measure-val">73.2 mm</span></div>
+            </div>
+            <div class="pdf-footer">
+              <span class="footer-patient clean-footer">&nbsp;</span>
+              <span>Page 1 of 12</span>
+              <span>3mensio v10.7</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="preview-badge">Clean Redaction &rarr; No Visible Marks &rarr; White Background Preserved</div>
+    </div>
+
+  </div>
+  <!-- end hero grid -->
+
+  <!-- KPI ROW -->
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-icon blue">🛡️</div>
+      <div>
+        <div class="kpi-val">6</div>
+        <div class="kpi-title">Fields Removed</div>
+        <div class="kpi-note">Physician, Hospital, City, Country, Patient ID, Patient Name</div>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon cyan">📄</div>
+      <div>
+        <div class="kpi-val">12</div>
+        <div class="kpi-title">Pages Processed</div>
+        <div class="kpi-note">Footer identity removed from every page</div>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon green">✅</div>
+      <div>
+        <div class="kpi-val">0</div>
+        <div class="kpi-title">Visual Marks</div>
+        <div class="kpi-note">White background preserved throughout</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM ROW: STATUS + PRIVACY -->
+  <div class="bottom-row">
+
+    <!-- STATUS CARD -->
+    <div class="status-card" id="status">
+      <h3>Anonymization Status</h3>
+      <div class="status-result">
+        <div class="status-icon">
+          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <div>
+          <div class="status-text" id="status-text">Ready</div>
+          <div class="status-sub" id="status-sub">Upload a 3mensio PDF to begin</div>
+        </div>
+      </div>
+
+      <div class="progress-row">
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+        <div class="progress-pct" id="progress-pct">0%</div>
+      </div>
+
+      <button class="btn-download" id="btn-download" onclick="handleDownload()">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download Anonymized PDF
+      </button>
+
+      <div class="lock-note">
+        <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Your file is processed locally and never stored permanently
+      </div>
+    </div>
+
+    <!-- PRIVACY CARD -->
+    <div class="privacy-card" id="privacy">
+      <h3>Privacy-Safe PDF Processing</h3>
+      <div class="privacy-items">
+        <div class="privacy-item">
+          <div class="p-icon">
+            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+          </div>
+          No permanent file storage — uploads are deleted after processing
+        </div>
+        <div class="privacy-item">
+          <div class="p-icon">
+            <svg viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.56 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/></svg>
+          </div>
+          No external API upload — all processing stays on your server
+        </div>
+        <div class="privacy-item">
+          <div class="p-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          No patient data logging — names, IDs, physician info never recorded
+        </div>
+        <div class="privacy-item">
+          <div class="p-icon">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+          </div>
+          White-background clean redaction — no visible marks remain
+        </div>
+        <div class="privacy-item">
+          <div class="p-icon">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          Manual verification recommended before sharing anonymized reports
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <!-- end bottom row -->
+
+</div><!-- end tab-upload -->
+
+<!-- ══════════════════════════════════════════════════ -->
+<!--  TAB: HOW IT WORKS                                 -->
+<!-- ══════════════════════════════════════════════════ -->
+<div id="tab-howitworks" class="tab-panel">
+  <button class="btn-back" onclick="showTab('upload')">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+    Back to Upload PDF
+  </button>
+
+  <div class="tab-page-header">
+    <h2>How <span>Anonymization</span> Works</h2>
+    <p>Five precise steps from upload to a clean, share-ready 3mensio Structural Heart PDF report.</p>
+  </div>
+
+  <div class="hiw-grid">
+    <div class="hiw-card">
+      <div class="hiw-step-num">1</div>
+      <div class="hiw-card-icon">📤</div>
+      <h4>Upload the 3mensio Structural Heart PDF</h4>
+      <p>Select or drag-and-drop a 3mensio report PDF directly in the browser. The file never leaves your local environment — no cloud upload occurs.</p>
+    </div>
+    <div class="hiw-card">
+      <div class="hiw-step-num">2</div>
+      <div class="hiw-card-icon">🎯</div>
+      <h4>Target Sensitive Identity &amp; Location Areas</h4>
+      <p>The tool identifies fixed coordinate zones for Physician, Hospital, City, Country on page 1, and the footer patient ID and name on every page.</p>
+    </div>
+    <div class="hiw-card">
+      <div class="hiw-step-num">3</div>
+      <div class="hiw-card-icon">⬜</div>
+      <h4>Apply Clean White-Background Redaction</h4>
+      <p>Pure white filled rectangles (RGB 1,1,1) are drawn over each sensitive zone using pdf-lib. No black boxes, grey patches, or visible marks remain.</p>
+    </div>
+    <div class="hiw-card">
+      <div class="hiw-step-num">4</div>
+      <div class="hiw-card-icon">🩺</div>
+      <h4>Preserve All Clinical Content</h4>
+      <p>Measurements, diagrams, tables, images, aortic annulus data, page numbers, and the 3mensio version footer are completely untouched.</p>
+    </div>
+    <div class="hiw-card">
+      <div class="hiw-step-num">5</div>
+      <div class="hiw-card-icon">✅</div>
+      <h4>Download &amp; Manually Verify Before Sharing</h4>
+      <p>Download the anonymized PDF and open it to visually confirm all sensitive values are removed and all clinical data remains intact before distribution.</p>
+    </div>
+  </div>
+
+  <div class="verify-note">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    All processing happens locally using <strong>&nbsp;pdf-lib&nbsp;</strong> in the browser. No data is sent to any external server, OCR service, or third-party API.
+  </div>
+</div><!-- end tab-howitworks -->
+
+<!-- ══════════════════════════════════════════════════ -->
+<!--  TAB: PRIVACY                                      -->
+<!-- ══════════════════════════════════════════════════ -->
+<div id="tab-privacy" class="tab-panel">
+  <button class="btn-back" onclick="showTab('upload')">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+    Back to Upload PDF
+  </button>
+
+  <div class="tab-page-header">
+    <h2>Privacy-Safe <span>PDF Processing</span></h2>
+    <p>This tool is designed with patient privacy as the primary constraint. Here is exactly what is and is not done with your data.</p>
+  </div>
+
+  <div class="priv-grid">
+    <div class="priv-card">
+      <div class="priv-icon-wrap">
+        <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+      </div>
+      <h4>No Permanent PDF Storage</h4>
+      <p>Uploaded PDFs are processed in memory and never written to permanent storage or a database. The file is discarded immediately after anonymization.</p>
+    </div>
+    <div class="priv-card">
+      <div class="priv-icon-wrap">
+        <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><line x1="12" y1="15" x2="12" y2="17"/></svg>
+      </div>
+      <h4>No Patient or Physician Data Logging</h4>
+      <p>Patient names, patient IDs, physician names, hospital names, city names, and country names are never read, parsed, logged, or stored anywhere.</p>
+    </div>
+    <div class="priv-card">
+      <div class="priv-icon-wrap">
+        <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      </div>
+      <h4>Processing Stays on Your Server</h4>
+      <p>Anonymization runs entirely inside the browser using pdf-lib. No external API, no cloud OCR, no third-party service receives any part of your PDF.</p>
+    </div>
+    <div class="priv-card">
+      <div class="priv-icon-wrap">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6"/><path d="M9 12h6"/><path d="M9 15h4"/></svg>
+      </div>
+      <h4>Only Required Areas Are Covered</h4>
+      <p>White rectangles are placed only over the six defined sensitive zones. No clinical measurements, no images, no diagrams, and no footer page numbers are affected.</p>
+    </div>
+    <div class="priv-card">
+      <div class="priv-icon-wrap">
+        <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </div>
+      <h4>You Must Verify Before Sharing</h4>
+      <p>Always open the downloaded anonymized PDF and visually check every page before sharing with any external party. This tool is an aid, not a certified anonymization authority.</p>
+    </div>
+  </div>
+
+  <div class="verify-note">
+    <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    This tool does <strong>&nbsp;not&nbsp;</strong> guarantee HIPAA, GDPR, or any regulatory compliance. Institutional review is the responsibility of the user.
+  </div>
+</div><!-- end tab-privacy -->
+
+<!-- ══════════════════════════════════════════════════ -->
+<!--  TAB: VERIFY OUTPUT                                -->
+<!-- ══════════════════════════════════════════════════ -->
+<div id="tab-verify" class="tab-panel">
+  <button class="btn-back" onclick="showTab('upload')">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+    Back to Upload PDF
+  </button>
+
+  <div class="tab-page-header">
+    <h2>Verify <span>Anonymized Output</span></h2>
+    <p>After downloading, open the anonymized PDF and tick each item below. All items must pass before the report is safe to share.</p>
+  </div>
+
+  <div class="verify-grid" id="verify-grid">
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Physician Value Removed</h4><p>The name after "Physician:" on page 1 is blank white. The label "Physician:" remains visible.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Hospital Value Removed</h4><p>The name after "Hospital:" on page 1 is blank white. The label "Hospital:" remains visible.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>City &amp; Country Values Removed</h4><p>Both City and Country values on page 1 are blank white. Labels remain intact.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Footer Patient ID &amp; Name Removed</h4><p>Bottom-left patient identity text is blank white on every single page of the report.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>No Visible Marks Remain</h4><p>No black border, grey patch, blur, watermark, or outline is visible anywhere on any page.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Clinical Data Unchanged</h4><p>All measurements, aortic annulus data, diagrams, tables, and medical images are fully intact.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Page Count &amp; Layout Unchanged</h4><p>The output has the same number of pages, same orientation, and same page size as the input PDF.</p></div>
+    </div>
+    <div class="verify-card" onclick="toggleCheck(this)">
+      <div class="vc-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      <div class="vc-text"><h4>Footer Page Numbers Intact</h4><p>"Page X of Y" center footer and 3mensio version text in the right footer remain on every page.</p></div>
+    </div>
+  </div>
+
+  <div class="verify-note" id="verify-note">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span id="verify-note-text">Click each card to mark it as verified. All 8 items must be checked before the report is cleared for sharing.</span>
+  </div>
+</div><!-- end tab-verify -->
+
+</main>
+
+<!-- FOOTER -->
+<footer>
+  3mensio PDF Anonymizer &bull; Privacy-Safe PDF Processing &bull; All rights reserved &copy; 2025
+</footer>
+
+<script>
+  // ─── TAB SWITCHER ───
+  function showTab(tabId) {
+    // Hide all panels
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.classList.remove('tab-visible');
+    });
+    // Remove active from all nav links
+    document.querySelectorAll('.nav-links a').forEach(a => {
+      a.classList.remove('tab-active');
+    });
+    // Show target panel
+    const panel = document.getElementById('tab-' + tabId);
+    if (panel) panel.classList.add('tab-visible');
+    // Mark nav link active
+    const link = document.querySelector(`.nav-links a[data-tab="${tabId}"]`);
+    if (link) link.classList.add('tab-active');
+    // Scroll to top
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ─── VERIFY CHECKLIST ───
+  function toggleCheck(card) {
+    card.classList.toggle('checked');
+    updateVerifyNote();
+  }
+
+  function updateVerifyNote() {
+    const all   = document.querySelectorAll('#verify-grid .verify-card');
+    const done  = document.querySelectorAll('#verify-grid .verify-card.checked');
+    const note  = document.getElementById('verify-note');
+    const text  = document.getElementById('verify-note-text');
+    if (done.length === all.length) {
+      note.style.background    = 'linear-gradient(135deg,rgba(22,163,74,0.08),rgba(22,163,74,0.04))';
+      note.style.borderColor   = 'rgba(22,163,74,0.25)';
+      note.querySelector('svg').style.stroke = '#16a34a';
+      text.innerHTML = '<strong>All 8 items verified.</strong> This report is cleared for sharing.';
+    } else {
+      note.style.background    = '';
+      note.style.borderColor   = '';
+      note.querySelector('svg').style.stroke = '';
+      text.innerHTML = `${done.length} of ${all.length} items verified. All 8 must be checked before the report is cleared for sharing.`;
+    }
+  }
+
+  let selectedFiles  = [];   // array of File objects
+  let anonymizedPdfBytes = null;   // single-file result
+  let anonymizedFileName = '';
+
+  // ─── Redaction zone definitions (base canvas: 768 x 1024) ───
+  const BASE_WIDTH  = 768;
+  const BASE_HEIGHT = 1024;
+
+  // Page 1: values after the field labels.
+  // yFromTop always starts BELOW the section header band so the band colour is preserved.
+  const PAGE_1_ZONES = [
+    // ── Report Details (upper-right) ──
+    { name: 'physicianValue', x: 385, yFromTop:  93, width: 340, height: 20 },
+    { name: 'hospitalValue',  x: 385, yFromTop: 111, width: 340, height: 20 },
+    { name: 'cityValue',      x: 385, yFromTop: 129, width: 340, height: 20 },
+    { name: 'countryValue',   x: 385, yFromTop: 147, width: 340, height: 20 },
+
+    // ── Entire Patient Information section (header band through Comments/CT Scan Date) ──
+    { name: 'patientInfoSection', x: 0, yFromTop: 196, width: 768, height: 95 },
+  ];
+
+  // Every page: bottom-left patient ID + name
+  const FOOTER_ZONE = { name: 'footerPatient', x: 0, yFromTop: 965, width: 300, height: 36 };
+
+  // ─── File handling ───
+  function handleFileSelect(e) { addFiles(e.target.files); e.target.value = ''; }
+
+  function handleDragOver(e) {
+    e.preventDefault();
+    document.getElementById('upload-card').classList.add('drag-over');
+  }
+  function handleDragLeave(e) {
+    document.getElementById('upload-card').classList.remove('drag-over');
+  }
+  function handleDrop(e) {
+    e.preventDefault();
+    document.getElementById('upload-card').classList.remove('drag-over');
+    addFiles(e.dataTransfer.files);
+  }
+
+  function showErrorModal(msg, ext) {
+    document.getElementById('error-modal-msg').textContent = msg;
+    document.getElementById('rejected-fmt').textContent = '✗ ' + (ext || 'other');
+    document.getElementById('error-overlay').classList.add('show');
+  }
+
+  function closeErrorModal(e) {
+    if (e && e.target !== document.getElementById('error-overlay')) return;
+    document.getElementById('error-overlay').classList.remove('show');
+  }
+
+  function addFiles(fileList) {
+    let invalidExts = [];
+
+    Array.from(fileList).forEach(f => {
+      if (!f.name.toLowerCase().endsWith('.pdf')) {
+        const ext = f.name.includes('.') ? '.' + f.name.split('.').pop() : 'no extension';
+        if (!invalidExts.includes(ext)) invalidExts.push(ext);
+        return;
+      }
+      if (!selectedFiles.find(x => x.name === f.name && x.size === f.size)) {
+        selectedFiles.push(f);
+      }
+    });
+
+    if (invalidExts.length > 0) {
+      showErrorModal(
+        `The file format "${invalidExts.join(', ')}" is not supported. This tool only accepts 3mensio Structural Heart reports in PDF format.`,
+        invalidExts.join(', ')
+      );
+    }
+
+    renderFileList();
+
+    if (selectedFiles.length > 0) {
+      document.getElementById('btn-download').classList.remove('active');
+      anonymizedPdfBytes = null;
+      setStatus('PDFs Ready', `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} queued — starting anonymization…`, 'ready');
+      resetProgress();
+      runBatch();
+    }
+  }
+
+  function removeFile(index) {
+    selectedFiles.splice(index, 1);
+    renderFileList();
+    if (selectedFiles.length === 0) {
+      setStatus('Ready', 'Upload a 3mensio PDF to begin', 'ready');
+      resetProgress();
+      document.getElementById('btn-download').classList.remove('active');
+    }
+  }
+
+  function clearAllFiles() {
+    selectedFiles = [];
+    anonymizedPdfBytes = null;
+    renderFileList();
+    setStatus('Ready', 'Upload a 3mensio PDF to begin', 'ready');
+    resetProgress();
+    document.getElementById('btn-download').classList.remove('active');
+  }
+
+  function renderFileList() {
+    const wrap  = document.getElementById('file-list-wrap');
+    const list  = document.getElementById('file-list');
+    const badge = document.getElementById('batch-badge');
+    const label = document.getElementById('file-count-label');
+
+    if (selectedFiles.length === 0) { wrap.style.display = 'none'; return; }
+
+    wrap.style.display = 'block';
+    label.textContent  = `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} selected`;
+    badge.style.display = selectedFiles.length > 1 ? 'inline-flex' : 'none';
+
+    list.innerHTML = selectedFiles.map((f, i) => `
+      <div class="file-item">
+        <span class="file-item-name">📄 ${f.name}</span>
+        <span class="file-item-size">${(f.size / 1024).toFixed(0)} KB</span>
+        <button class="file-item-remove" onclick="event.stopPropagation();removeFile(${i})" title="Remove">✕</button>
+      </div>`).join('');
+  }
+
+  // ─── Batch runner ───
+  async function runBatch() {
+    if (selectedFiles.length === 0) return;
+
+    const results = []; // { name, bytes }
+
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i];
+      setStatus(
+        `Processing file ${i + 1} of ${selectedFiles.length}…`,
+        file.name,
+        'ready'
+      );
+      setProgress(Math.round((i / selectedFiles.length) * 95));
+      try {
+        const bytes = await anonymizeSingleFile(file);
+        results.push({ name: file.name.replace(/\.pdf$/i, '') + '_anonymized.pdf', bytes });
+      } catch (err) {
+        setStatus('Error on ' + file.name, err.message, 'error');
+        setProgress(0);
+        console.error(err);
+        return;
+      }
+    }
+
+    setProgress(98);
+
+    if (results.length === 1) {
+      // Single file → direct PDF download
+      anonymizedPdfBytes  = results[0].bytes;
+      anonymizedFileName  = results[0].name;
+    } else {
+      // Multiple files → ZIP
+      const zip = new JSZip();
+      results.forEach(r => zip.file(r.name, r.bytes));
+      const zipBlob = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+      anonymizedPdfBytes = zipBlob;
+      anonymizedFileName = '3mensio_anonymized_batch.zip';
+    }
+
+    setProgress(100);
+    setStatus('Completed Successfully', `${results.length} file${results.length > 1 ? 's' : ''} anonymized — click Download below`, 'success');
+    document.getElementById('btn-download').classList.add('active');
+
+    // Update download button label
+    const btnLabel = results.length > 1
+      ? '📦 Download Anonymized ZIP'
+      : '⬇ Download Anonymized PDF';
+    document.getElementById('btn-download').childNodes[2].textContent = ' ' + btnLabel.replace(/^[^ ]+ /, '');
+  }
+
+  // Canvas coordinate scaler — top-left origin (y goes DOWN), matches canvas API
+  function scaleZoneCanvas(zone, cw, ch) {
+    return {
+      x:      (zone.x        / BASE_WIDTH)  * cw,
+      y:      (zone.yFromTop / BASE_HEIGHT) * ch,
+      width:  (zone.width    / BASE_WIDTH)  * cw,
+      height: (zone.height   / BASE_HEIGHT) * ch,
+    };
+  }
+
+  // Convert canvas to PNG bytes (lossless — no JPEG blur on text edges)
+  function canvasToPngBytes(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(blob => {
+        if (!blob) { reject(new Error('Canvas toBlob failed')); return; }
+        const reader = new FileReader();
+        reader.onload  = () => resolve(new Uint8Array(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(blob);
+      }, 'image/png');
+    });
+  }
+
+  // ─── Core: rasterize every page → paint white over sensitive zones → rebuild PDF ───
+  // Output is a pure image-based PDF — NO text layer, NO selectable text, NO copyable data.
+  async function anonymizeSingleFile(file) {
+    try {
+      setStatus('Reading PDF…', 'Loading document into memory', 'ready');
+      setProgress(8);
+
+      const arrayBuffer = await file.arrayBuffer();
+
+      // Locate pdfjs — it registers under different keys depending on build
+      const pdfjsLib = window['pdfjs-dist/build/pdf'] || window.pdfjsLib || window['pdfjs'];
+      if (!pdfjsLib || !pdfjsLib.getDocument)
+        throw new Error('PDF renderer (pdfjs-dist) did not load. Check internet connection and hard-refresh (Ctrl+Shift+R).');
+
+      // Use a fake worker (runs in main thread) — avoids all CDN worker loading issues
+      pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+
+      setStatus('Opening PDF…', 'Parsing document structure', 'ready');
+      const pdfJsDoc = await pdfjsLib.getDocument({
+        data: new Uint8Array(arrayBuffer),
+        disableStream: true,
+        disableAutoFetch: true,
+      }).promise;
+
+      const numPages = pdfJsDoc.numPages;
+      setProgress(15);
+
+      const { PDFDocument } = PDFLib;
+      const outputPdf = await PDFDocument.create();
+      const SCALE = 3.0; // 3× render — crisp text, no JPEG artifacts (PNG lossless)
+
+      for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+        setProgress(Math.round(15 + ((pageNum - 0.5) / numPages) * 75));
+        setStatus(
+          `Anonymizing page ${pageNum} of ${numPages}…`,
+          pageNum === 1 ? 'Redacting Report Details and Patient Information' : 'Removing footer patient identity',
+          'ready'
+        );
+
+        const pjsPage  = await pdfJsDoc.getPage(pageNum);
+        const viewport = pjsPage.getViewport({ scale: SCALE });
+
+        // Create off-screen canvas and fill white background first
+        const canvas  = document.createElement('canvas');
+        canvas.width  = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx     = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Render the PDF page onto the canvas
+        await pjsPage.render({ canvasContext: ctx, viewport }).promise;
+
+        // ── Paint white rectangles over sensitive zones ──
+        // These pixels are permanently overwritten — no text layer survives.
+        ctx.fillStyle = '#FFFFFF';
+
+        // Footer patient identity — every page
+        const fz = scaleZoneCanvas(FOOTER_ZONE, canvas.width, canvas.height);
+        ctx.fillRect(fz.x, fz.y, fz.width, fz.height);
+
+        // Page 1 field values
+        if (pageNum === 1) {
+          PAGE_1_ZONES.forEach(zone => {
+            const sz = scaleZoneCanvas(zone, canvas.width, canvas.height);
+            ctx.fillRect(sz.x, sz.y, sz.width, sz.height);
+          });
+        }
+
+        // PNG = lossless, zero compression artifacts on text edges
+        const pngBytes = await canvasToPngBytes(canvas);
+        const pngImage = await outputPdf.embedPng(pngBytes);
+
+        // Add page at original unscaled dimensions
+        const pageW = canvas.width  / SCALE;
+        const pageH = canvas.height / SCALE;
+        const outPage = outputPdf.addPage([pageW, pageH]);
+        outPage.drawImage(pngImage, { x: 0, y: 0, width: pageW, height: pageH });
+      }
+
+      const pdfBytes = await outputPdf.save();
+      return pdfBytes;
+
+    } catch (err) {
+      throw err;
+    }
+  }
+
+  // ─── Download: triggers real browser Save-As dialog ───
+  function handleDownload() {
+    if (!anonymizedPdfBytes) return;
+
+    const isZip = anonymizedFileName.endsWith('.zip');
+    const mime  = isZip ? 'application/zip' : 'application/pdf';
+    const blob  = new Blob([anonymizedPdfBytes], { type: mime });
+    const url   = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href     = url;
+    link.download = anonymizedFileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  // ─── UI helpers ───
+  function setStatus(text, sub, type) {
+    document.getElementById('status-text').textContent = text;
+    document.getElementById('status-sub').textContent  = sub;
+    const icon     = document.querySelector('.status-icon');
+    const textEl   = document.getElementById('status-text');
+    if (type === 'success') {
+      icon.style.background  = 'rgba(22,163,74,0.1)';
+      textEl.style.color     = '#16a34a';
+    } else if (type === 'error') {
+      icon.style.background  = 'rgba(229,62,62,0.1)';
+      textEl.style.color     = '#e53e3e';
+    } else {
+      icon.style.background  = 'rgba(30,95,203,0.1)';
+      textEl.style.color     = '#1e5fcb';
+    }
+  }
+
+  function resetProgress() { setProgress(0); }
+
+  function setProgress(pct) {
+    document.getElementById('progress-fill').style.width = pct + '%';
+    document.getElementById('progress-pct').textContent  = pct + '%';
+  }
+</script>
+
+<!-- ─── ERROR MODAL ─── -->
+<div class="error-overlay" id="error-overlay" onclick="closeErrorModal(event)">
+  <div class="error-modal">
+    <div class="error-modal-icon">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    </div>
+    <h3>Invalid File Format</h3>
+    <p id="error-modal-msg">Only PDF files are accepted. Please select a valid 3mensio Structural Heart report in PDF format.</p>
+    <div class="error-modal-formats">
+      <span class="fmt-badge">✓ .pdf</span>
+      <span class="fmt-badge rejected" id="rejected-fmt">✗ other</span>
+    </div>
+    <button class="btn-error-close" onclick="closeErrorModal()">Got it — Select a PDF</button>
+  </div>
+</div>
+
+</body>
+</html>
